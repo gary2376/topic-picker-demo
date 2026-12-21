@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self'; connect-src 'self'; img-src data:">
+<link rel="icon" href="data:,">
+<title>載入中…</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<p class="demo" id="demo" hidden></p>
+<header><div class="wrap">
+  <span class="brand"><i aria-hidden="true"></i><span id="name"></span></span>
+  <span class="updated" id="updated"></span>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <p class="eyebrow" id="eyebrow"></p>
+      <h1 id="headline"></h1>
+      <p class="lead" id="lead">載入中…</p>
+    </div>
+    <div class="shelf" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </section>
+  <div class="panel" id="levels"></div>
+  <div class="bar">
+    <h2 id="heading"></h2>
+    <p class="count" id="status" role="status"></p>
+  </div>
+  <p class="notice" id="notice" role="status" hidden></p>
+  <div class="grid" id="list"></div>
+  <button type="button" class="more" id="more" hidden>顯示更多</button>
+</main>
+
+<footer><div class="wrap" id="footer"></div></footer>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <div class="dialog-head">
+    <div><p>和這集相似</p><h2 id="dialog-title"></h2></div>
+    <button type="button" class="close" id="close" aria-label="關閉">×</button>
+  </div>
+  <ol class="similar" id="similar"></ol>
+</dialog>
+
+<script src="csv.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const PAGE = 12;
+let site, items = [], picked = [], limit = PAGE;
+if (window !== window.top) document.body.classList.add("embedded");
+
+function title(episode) {
+  const heading = el("h3");
+  if (!/^https?:\/\//i.test(episode.url)) {
+    heading.textContent = episode.title;
+    return heading;
+  }
+  const link = el("a", episode.title);
+  link.href = episode.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  heading.append(link);
+  return heading;
+}
+
+function body(episode) {
+  const source = el("div", undefined, "source");
+  const text = el("div");
+  text.append(el("b", episode.show), el("span", episode.date.replaceAll("-", "/")));
+  source.append(avatar(episode.show), text);
+  return [source, title(episode), el("p", episode.summary, "summary")];
+}
+
+function similarButton(index, label) {
+  const button = el("button", label, "action");
+  button.type = "button";
+  button.onclick = () => openSimilar(index);
+  return button;
+}
+
+function openSimilar(index) {
+  const episode = items[index];
+  $("dialog-title").textContent = episode.title;
+  $("similar").replaceChildren(...episode.similar.map(i => {
+    const item = el("li");
+    item.append(...body(items[i]), similarButton(i, "再找相似"));
+    return item;
+  }));
+  if (!$("dialog").open) $("dialog").showModal();
+  $("close").focus();
+  $("dialog").scrollTop = 0;
+}
+
+function chip(label, count, pressed, onclick, icon) {
+  const button = el("button", undefined, "chip");
+  button.type = "button";
+  button.setAttribute("aria-pressed", String(pressed));
+  if (icon) button.append(avatar(label));
+  button.append(el("span", label));
+  if (site.kind === "episodes") button.append(el("small", String(count)));
+  button.onclick = onclick;
+  return button;
+}
+
+function tally(list, key) {
+  const counts = new Map();
+  for (const item of list) counts.set(item[key], (counts.get(item[key]) || 0) + 1);
+  return [...counts];
+}
+
+// 重畫後按鈕是新的，把鍵盤焦點放回剛選的那一顆
+function pick(depth, value) {
+  picked = picked.slice(0, depth);
+  picked[depth] = value;
+  limit = PAGE;
+  render();
+  $("levels").children[depth].querySelector('[aria-pressed="true"]').focus();
+}
+
+function matching(depth) {
+  return matchingItems(items, site.levels, picked, depth);
+}
+
+function levelRows() {
+  const rows = [];
+  for (const [depth, level] of site.levels.entries()) {
+    const above = site.levels[depth - 1];
+    if (above && !above.all && !picked[depth - 1]) {
+      // 還沒輪到的層先列出來，讓人知道總共幾步
+      const waiting = el("div", undefined, "level waiting");
+      waiting.append(el("span", level.label), el("p", `先選${above.label}`));
+      rows.push(waiting);
+      continue;
+    }
+    const pool = matching(depth);
+    const row = el("div", undefined, "level");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", level.label);
+    row.append(el("span", level.label));
+    if (level.all) row.append(chip(level.all, pool.length, !picked[depth], () => pick(depth, "")));
+    row.append(...tally(pool, level.key).map(([value, count]) =>
+      chip(value, count, value === picked[depth], () => pick(depth, value), level.avatar)));
+    rows.push(row);
+  }
+  return rows;
+}
+
+function bookCard(book) {
+  const card = el("article", undefined, "card book-card");
+  const row = el("div", undefined, "book");
+  const info = el("div");
+  info.append(el("span", `${book["科目"]}・${book["版本"]}`, "tag"), el("h3", book["書名"]));
+  row.append(cover(book["科目"], book["版本"]), info);
+  card.append(row);
+  if (isProductLink(book["商品連結"])) {
+    const link = el("a", "前往商品頁 →", "action");
+    link.href = productHref(book);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    card.append(link);
+  }
+  return card;
+}
+
+function episodeCard(episode) {
+  const card = el("article", undefined, "card");
+  card.append(...body(episode));
+  if (episode.similar.length) card.append(similarButton(items.indexOf(episode), "找相似單集"));
+  return card;
+}
+
+function render() {
+  $("levels").replaceChildren(...levelRows());
+  const ready = site.levels.every((level, i) => level.all || picked[i]);
+  const found = ready ? matching(site.levels.length) : [];
+  const books = site.kind === "books";
+  if (books) {
+    // 依科目排在一起，科目順序照試算表
+    const order = [...new Set(found.map(book => book["科目"]))];
+    found.sort((a, b) => order.indexOf(a["科目"]) - order.indexOf(b["科目"]));
+  } else found.sort((a, b) => b.date.localeCompare(a.date));
+
+  const names = picked.filter(Boolean);
+  $("heading").textContent = !ready ? "" : books ? names.slice(2).join(" ") : names[names.length - 1];
+  $("status").textContent = !ready ? "" : books ? `${found.length} 本` : `${found.length} 集・新到舊`;
+  $("list").replaceChildren(...(ready
+    ? found.slice(0, limit).map(books ? bookCard : episodeCard)
+    : [el("p", `請依序選擇${site.levels.map(level => level.label).join("、")}。`, "empty")]));
+  $("more").hidden = found.length <= limit;
+}
+
+$("more").onclick = () => {
+  const firstNew = limit;
+  limit += PAGE;
+  render();
+  const card = $("list").children[firstNew];
+  card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+};
+$("close").onclick = () => $("dialog").close();
+$("dialog").onclick = event => { if (event.target === $("dialog")) $("dialog").close(); };
+
+function fail(message) {
+  $("lead").textContent = "";
+  $("list").replaceChildren(el("p", message, "empty"));
+}
+
+async function load() {
+  try {
+    const response = await fetch("site.json", { cache: "no-store", credentials: "omit" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    site = await response.json();
+  } catch {
+    return fail("讀不到 site.json，請先執行建置。");
+  }
+  document.title = site.name;
+  $("name").textContent = site.name;
+  $("headline").textContent = site.headline;
+  $("eyebrow").textContent = site.kind === "books" ? "學校版本查詢" : "節目選集";
+  $("footer").textContent = site.footer;
+  $("demo").hidden = !site.demo;
+  $("demo").textContent = site.kind === "books" ? "示範資料：學校、版本與書籍皆為虛構" : "示範資料：節目與單集皆為虛構";
+
+  if (site.kind === "books") {
+    let result;
+    try {
+      result = await loadBooks(site.csv);
+    } catch (error) {
+      return fail(error.message);
+    }
+    items = result.items;
+    $("notice").hidden = !result.skipped;
+    $("notice").textContent = `有 ${result.skipped} 列資料不完整，已略過。`;
+    $("lead").textContent = site.lead;
+  } else {
+    items = site.items;
+    $("updated").textContent = `更新於 ${site.built}`;
+    $("lead").textContent = `從 ${new Set(items.map(e => JSON.stringify([e.topic, e.show]))).size} 個挑過的節目、${items.length} 集裡找，聽完一集再接一集相似的。`;
+  }
+  if (!items.length) return fail("目前沒有資料。");
+  picked = site.levels.map((level, i) => (level.preset ? items[0][level.key] : ""));
+  render();
+}
+
+load();
+</script>
+</body>
+</html>

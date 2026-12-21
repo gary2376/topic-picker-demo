@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self'; connect-src 'self'; img-src data:">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<title>商品頁（示範）</title>
+</head>
+<body>
+<p class="demo">虛構示範商品頁。實際使用時，按鈕會連到店家賣場的商品頁。</p>
+<header><div class="wrap"><a class="brand" href="index.html"><i aria-hidden="true"></i>學校選書</a></div></header>
+<main class="wrap">
+  <div id="product"><p class="lead">載入中…</p></div>
+  <a class="back" href="index.html">← 回選書頁</a>
+</main>
+
+<script src="csv.js"></script>
+<script>
+const box = document.getElementById("product");
+
+async function load() {
+  // 網址參數只拿來比對資料，畫面上的字全部來自書目
+  let rows = [];
+  try {
+    const site = await (await fetch("site.json", { cache: "no-store", credentials: "omit" })).json();
+    rows = sameProduct((await loadBooks(site.csv)).items, location.search);
+  } catch {
+    return box.replaceChildren(el("p", "讀不到書籍資料，請稍後再試。", "empty"));
+  }
+  if (!rows.length) return box.replaceChildren(el("p", "找不到這本書。", "empty"));
+
+  const book = rows[0];
+  const info = el("div", undefined, "details");
+  const schools = el("ul");
+  schools.append(...[...new Set(rows.map(row => `${row["縣市"]} ${row["學校"]} ${row["年級"]}`))].map(text => el("li", text)));
+  info.append(el("span", `${book["科目"]}・${book["版本"]}`, "tag"), el("h1", book["書名"]), el("p", "使用這本書的班級："), schools);
+  const product = el("article", undefined, "product");
+  const stage = el("div", undefined, "stage");
+  stage.append(cover(book["科目"], book["版本"]));
+  product.append(stage, info);
+  box.replaceChildren(product);
+  document.title = `${book["書名"]}（示範）`;
+}
+
+load();
+</script>
+</body>
+</html>
