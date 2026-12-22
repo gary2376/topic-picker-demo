@@ -105,6 +105,18 @@ function chip(label, count, pressed, onclick, icon) {
   return button;
 }
 
+// 選項多時（縣市、學校）改用下拉選單，少的維持按鈕
+const SELECT_FROM = 7;
+
+function dropdown(level, options, current, onpick) {
+  const select = el("select", undefined, "pick");
+  select.setAttribute("aria-label", level.label);
+  select.append(new Option(`請選擇${level.label}`, ""));
+  for (const [value] of options) select.append(new Option(value, value, false, value === current));
+  select.onchange = () => onpick(select.value);
+  return select;
+}
+
 function tally(list, key) {
   const counts = new Map();
   for (const item of list) counts.set(item[key], (counts.get(item[key]) || 0) + 1);
@@ -117,7 +129,7 @@ function pick(depth, value) {
   picked[depth] = value;
   limit = PAGE;
   render();
-  $("levels").children[depth].querySelector('[aria-pressed="true"]').focus();
+  $("levels").children[depth].querySelector('[aria-pressed="true"], select').focus();
 }
 
 function matching(depth) {
@@ -140,9 +152,14 @@ function levelRows() {
     row.setAttribute("role", "group");
     row.setAttribute("aria-label", level.label);
     row.append(el("span", level.label));
-    if (level.all) row.append(chip(level.all, pool.length, !picked[depth], () => pick(depth, "")));
-    row.append(...tally(pool, level.key).map(([value, count]) =>
-      chip(value, count, value === picked[depth], () => pick(depth, value), level.avatar)));
+    const options = tally(pool, level.key);
+    if (site.kind === "books" && options.length >= SELECT_FROM) {
+      row.append(dropdown(level, options, picked[depth], value => pick(depth, value)));
+    } else {
+      if (level.all) row.append(chip(level.all, pool.length, !picked[depth], () => pick(depth, "")));
+      row.append(...options.map(([value, count]) =>
+        chip(value, count, value === picked[depth], () => pick(depth, value), level.avatar)));
+    }
     rows.push(row);
   }
   return rows;
